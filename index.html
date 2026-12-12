@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rooster Repair</title>
+<meta name="claude:search" content="A prototype for educational planners to handle timetable disruption. Teachers send change requests; the education planner chooses a repair, edits and approves a Dutch and English message. Uses sample data.">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef2f6;--card:#fff;--ink:#14263d;--mute:#56687f;--line:#cbd5e1;--blue:#1450c8;--on:#fff;--bad:#b4124f;--badbg:#fde7ef;--ok:#17704a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1826;--card:#182436;--ink:#e8eef7;--mute:#a0b0c6;--line:#32435c;--blue:#7fabff;--on:#0f1826;--bad:#ff8ab4;--badbg:#3d1c2c;--ok:#6fd3a4}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1826;--card:#182436;--ink:#e8eef7;--mute:#a0b0c6;--line:#32435c;--blue:#7fabff;--on:#0f1826;--bad:#ff8ab4;--badbg:#3d1c2c;--ok:#6fd3a4}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Atkinson Hyperlegible",Verdana,sans-serif}
+main{max-width:1100px;margin:auto;padding:16px}h1{margin:0;font-size:1.7rem}h2{font-size:1.1rem;margin:20px 0 8px}p{margin:6px 0}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0}
+button,select,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 12px;max-width:100%}
+button{cursor:pointer}button.main,nav button[aria-current="true"]{background:var(--blue);color:var(--on);border-color:var(--blue);font-weight:700}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.scroll{overflow-x:auto}.week{display:grid;grid-template-columns:repeat(5,minmax(165px,1fr));gap:8px}
+.c,.box{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-bottom:8px}
+.c{border-left:6px solid var(--blue);font-size:.88rem}.c.bad{background:var(--badbg);border-color:var(--bad)}.c.off{opacity:.55;text-decoration:line-through}
+.mute{white-space:pre-line;color:var(--mute);font-size:.9rem}.bad-t{color:var(--bad);font-weight:700}.ok-t{color:var(--ok);font-weight:700}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:end}label{display:grid;gap:2px;font-size:.9rem}textarea{width:100%;min-height:110px}
+</style></head><body><main>
+<h1>Rooster Repair</h1>
+<p class="mute">Teachers request a change. The planner fixes it and approves the message. Sample data only.</p>
+<p id="status" role="status"></p>
+<div class="row" id="roles"></div><nav id="nav"></nav><div id="view"></div>
+</main>
+<script>
+const DAYS=['Mon 14 Dec','Tue 15 Dec','Wed 16 Dec','Thu 17 Dec','Fri 18 Dec'],TIMES=[540,660,780,900,1020],LEN=90,TRAVEL=45;
+const ROOMS={'DH 1.10':['The Hague',40],'DH 2.04':['The Hague',40],'DH Aula':['The Hague',120],'DL 0.12':['Delft',40],'DL 0.14':['Delft',40],'ZM 3.01':['Zoetermeer',40],'ZP Gym':['Zuiderpark',60],'Online':['Online',999]};
+const LECT={'J. de Vries':['Contract law','EU law'],'S. Ahmed':['EU law','Public law'],'M. Jansen':['Contract law','Commercial law'],'L. Peters':['Public law','Criminal law'],'K. Bakker':['Criminal law','Commercial law'],'R. Visser':['Sport science','Data skills'],'N. El Idrissi':['Data skills','Sport science']};
+const mk=(id,course,day,start,room,lect,group,size,onsite)=>({id,course,day,start,room,lect,group,size,onsite:!!onsite,off:false});
+const SEED=[mk(1,'Contract law',0,540,'DH 1.10','J. de Vries','LAW-1A',32),mk(2,'EU law',0,540,'DH 1.10','S. Ahmed','LAW-2B',28),mk(3,'Public law',0,780,'DH 2.04','L. Peters','LAW-1B',30),mk(4,'Data skills',1,540,'DL 0.12','R. Visser','ICT-1A',25),mk(5,'Criminal law',1,660,'DH Aula','K. Bakker','LAW-2A',90),mk(6,'Sport science',2,540,'ZP Gym','N. El Idrissi','SPO-1A',45,1),mk(7,'Commercial law',2,660,'DH 1.10','M. Jansen','LAW-2B',28),mk(8,'Contract law',3,780,'ZM 3.01','J. de Vries','BUS-1A',35),mk(9,'EU law',4,540,'DH 2.04','S. Ahmed','LAW-1A',32),mk(10,'Data skills',4,660,'DL 0.12','N. El Idrissi','ICT-1A',25),mk(11,'Contract law',0,660,'DH 2.04','J. de Vries','LAW-1B',30),mk(12,'Contract law',1,780,'DH 1.10','J. de Vries','LAW-1C',30),mk(13,'EU law',0,900,'DH 1.10','J. de Vries','LAW-1C',30)];
+let S={cls:SEED.map(c=>({...c})),tk:[],msg:[],req:[]},role='teacher',tab='Requests',pick=null;
+try{const x=JSON.parse(localStorage.getItem('rr3'));if(x&&x.cls)S=x}catch(e){}
+let db=null,ready=!window.claude?.use,chain=Promise.resolve(),stale=false;const sent={};
+function save(){
+ try{localStorage.setItem('rr3',JSON.stringify(S))}catch(e){}
+ if(!db||!ready)return;
+ const parts={'public/board':JSON.stringify({cls:S.cls,msg:S.msg}),'staff/work':JSON.stringify({tk:S.tk,req:S.req})};
+ for(const [p,json] of Object.entries(parts)){if(sent[p]===json)continue;sent[p]=json;
+  chain=chain.then(()=>db.doc(p).set({json})).catch(()=>{delete sent[p];document.getElementById('status').textContent='Not saved to the shared database. Check your access.'})}
+}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const tm=m=>String(m/60|0).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+const where=c=>`${DAYS[c.day]} ${tm(c.start)}, ${c.room}, ${c.lect}`;
+const camp=r=>ROOMS[r][0];
+const away=(l,d)=>S.tk.some(t=>t.type==='sick'&&t.who===l&&t.day===d);
+const closed=(r,d)=>S.tk.some(t=>t.type==='room'&&t.who===r&&t.day===d);
+function problems(c){
+ if(c.off)return [];const p=[];
+ for(const o of S.cls){if(o.id===c.id||o.off||o.day!==c.day)continue;
+  const far=camp(o.room)!==camp(c.room)&&o.room!=='Online'&&c.room!=='Online';
+  const gap=far?TRAVEL:0, hit=c.start<o.start+LEN+gap&&o.start<c.start+LEN+gap;
+  if(!hit)continue;
+  if(o.lect===c.lect)p.push('Lecturer also booked for '+o.course+(far?' (travel time)':''));
+  if(o.group===c.group)p.push('Group also booked for '+o.course+(far?' (travel time)':''));
+  if(o.room===c.room&&c.room!=='Online')p.push('Room double-booked with '+o.course);
+ }
+ if(away(c.lect,c.day))p.push(c.lect+' is sick');
+ if(closed(c.room,c.day))p.push(c.room+' is closed');
+ if(c.size>ROOMS[c.room][1])p.push('Room too small');
+ return p;
+}
+function fixes(c,ok=()=>true){
+ const out=[],seen=new Set(),add=(score,label,ch)=>{const n={...c,...ch},k=JSON.stringify(ch);if(!seen.has(k)&&!problems(n).length){seen.add(k);out.push({score,label,ch})}};
+ const subs=Object.keys(LECT).filter(l=>l!==c.lect&&LECT[l].includes(c.course));
+ subs.forEach(l=>add(1,'Substitute: '+l,{lect:l}));
+ Object.keys(ROOMS).filter(r=>r!=='Online'&&r!==c.room&&camp(r)===camp(c.room)).forEach(r=>add(1,'Move to room '+r,{room:r}));
+ if(!c.onsite&&c.room!=='Online')add(2,'Teach online at the same time',{room:'Online'});
+ let n=0;
+ for(let d=c.day;d<5&&n<20;d++)for(const s of TIMES){if(n>=20||(d===c.day&&s===c.start))continue;const before=out.length;add(3+(d-c.day),`New time: ${DAYS[d]} ${tm(s)}`,{day:d,start:s});if(out.length>before)n++}
+ return out.filter(f=>ok(f.ch)).sort((a,b)=>a.score-b.score).slice(0,4);
+}
+const TYPES={sick:'I am ill that day',travel:'I cannot get to campus',online:'I want to teach online',move:'I want another time',room:'I need a different room',swap:'I want to swap with another class',small:'The classroom is too small for my group',closed:'The classroom is closed or locked',it:'Equipment is not working (TV, projector, Wi-Fi)'};
+const isOpen=r=>!/^(Approved|Rejected)/.test(r.status);
+const OK={sick:()=>true,travel:h=>h.lect||h.day!==undefined||h.room==='Online',online:h=>h.room==='Online',move:h=>h.day!==undefined,room:h=>h.room,swap:()=>false,small:(h,c)=>h.room&&h.room!=='Online'&&ROOMS[h.room][1]>ROOMS[c.room][1],closed:h=>h.room,it:h=>h.room};
+let fd,fs,fg;
+function fill(){
+ const set=(id,vals,cur,lab)=>{if(!vals.includes(cur))cur=vals[0];document.getElementById(id).innerHTML=opts(vals.map(v=>[v,lab(v)]),cur);return cur};
+ const u=a=>[...new Set(a)],mine=S.cls.filter(c=>c.lect===me&&!c.off);
+ fd=set('fd',u(mine.map(c=>c.day)).sort(),fd,v=>DAYS[v]);const a=mine.filter(c=>c.day===fd);
+ fs=set('fs',u(a.map(c=>c.course)),fs,v=>v);const b=a.filter(c=>c.course===fs);
+ fg=set('fg',u(b.map(c=>c.group)),fg,v=>v);const z=b.filter(c=>c.group===fg);
+ set('cls',z.map(c=>c.id),0,v=>{const c=byId(v);return tm(c.start)+', '+c.room});
+}
+document.addEventListener('change',e=>{const t=e.target;
+ if(t.id==='fd'){fd=+t.value;fill()}if(t.id==='fs'){fs=t.value;fill()}if(t.id==='fg'){fg=t.value;fill()}
+});
+function teacherForm(){
+ const sel=(label,id,list)=>`<label>${label}<select id="${id}">${list?opts(list):''}</select></label>`;
+ const days=[['','Any'],...DAYS.map((d,i)=>[i,d])],times=[['','Any'],...TIMES.map(t=>[t,tm(t)])];
+ return `<div class="box"><h2>New request</h2><div class="row">${sel('Request','type',Object.entries(TYPES))}</div><h2>Which class?</h2><div class="row"><label>Your name<select id="me">${opts(Object.keys(LECT).map(x=>[x,x]),me)}</select></label>${sel('Date','fd')}${sel('Subject','fs')}${sel('Group','fg')}${sel('Time and room','cls')}</div><h2>Your preferred change (optional)</h2><div class="row">${sel('First choice date','pday',days)}${sel('First choice time','ptime',times)}${sel('Second choice date','pday2',days)}${sel('Second choice time','ptime2',times)}${sel('Time of day','period',[['','Any'],['am','Morning (before 12:00)'],['pm','Afternoon (12:00 to 17:00)'],['eve','Evening (from 17:00)']])}${sel('Room','proom',[['','Any'],...Object.keys(ROOMS).map(x=>[x,x+' ('+ROOMS[x][1]+' seats)'])])}${sel('Swap with','swap',[['','No swap'],...S.cls.filter(c=>!c.off).map(c=>[c.id,`${DAYS[c.day]} ${tm(c.start)} ${c.course}, ${c.group}, ${c.lect}`])])}${sel('Applies to','weeks',[['This class only','This class only'],['Every week','Every week until further notice']])}${sel('Urgency','urg',[['Normal','Normal'],['Urgent','Urgent']])}</div><p><label>Explanation for the planner (no medical details)<textarea id="note"></textarea></label></p><button class="main" data-act="send">Send to education planner</button></div>`;
+}
+let me='J. de Vries';
+const byId=id=>S.cls.find(c=>c.id===id);
+const todo=()=>S.cls.filter(c=>problems(c).length&&!S.req.some(r=>isOpen(r)&&r.cls===c.id));
+const opts=(a,sel)=>a.map(x=>`<option value="${esc(x[0])}"${String(x[0])===String(sel)?' selected':''}>${esc(x[1])}</option>`).join('');
+const val=id=>document.getElementById(id).value;
+const btn=(t,attr,on)=>`<button ${attr} ${on?'class="main" aria-pressed="true"':''}>${t}</button>`;
+function draft(c,ch){
+ const n={...c,...ch},nl=ch.off?'Deze les vervalt.':'Nieuw: '+where(n)+'.',en=ch.off?'This class is cancelled.':'New: '+where(n)+'.';
+ return `Beste studenten,\n\nRoosterwijziging: ${c.course} (${c.group})\nWas: ${where(c)}.\n${nl}\nControleer je rooster.\n\nDear students,\n\nTimetable change: ${c.course} (${c.group})\nWas: ${where(c)}.\n${en}\nPlease check your timetable.\n\nOnderwijsplanning / Education Planning`;
+}
+function card(c,r){
+ const key=r?'r'+r.id:'c'+c.id,list=options(c,r);
+ const open=pick&&pick.key===key;
+ let h=`<div class="box"><b>${esc(c.course)}, ${esc(c.group)}</b><p class="mute">${esc(where(c))}</p>`;
+ h+=r?`<p>Request: ${TYPES[r.type]}. ${esc(r.note)}</p>${details(c,r)}`:`<p class="bad-t">${problems(c).map(esc).join('. ')}</p>`;
+ h+='<p>1. Choose a fix</p><div class="row">'+list.map((x,i)=>btn(esc(x.label),`data-key="${key}" data-i="${i}"`,open&&pick.label===x.label)).join('')+(r?`<button data-reject="${r.id}">Reject request</button>`:'')+'</div>';
+ if(open)h+=`<p>2. Check and edit the message</p><label>Send to<select id="to"><option>Students in ${esc(c.group)}${pick.other?' and '+esc(byId(pick.other.id).group):''}</option><option>All students</option></select></label><textarea id="text" style="min-height:300px">${esc(draft(c,pick.ch)+(pick.other?'\n\n---\n\n'+draft(byId(pick.other.id),pick.other.ch):''))}</textarea><div class="row"><button class="main" data-act="approve">Approve change and message</button>${r?`<button data-confirm="${r.id}">Ask teacher to confirm this first</button>`:''}</div>`;
+ if(r)h+=`<p class="row"><label>Question for the teacher<input id="q${r.id}" list="qs" size="36"></label><button data-ask="${r.id}">Ask question</button></p><datalist id="qs"><option value="Which other day or time would work?"><option value="Can you teach this online?"><option value="Is there a colleague who can cover?"><option value="What equipment does the room need?"></datalist>`;
+ return h+'</div>';
+}
+function render(note=''){
+ const open=S.req.filter(isOpen);
+ document.getElementById('status').textContent=note;
+ const waiting=unread().length;
+ roles.innerHTML=btn('Teacher view'+(waiting?` (${waiting} new)`:''),'data-role="teacher"',role==='teacher')+btn(`Planner view (${open.length+todo().length})`,'data-role="planner"',role==='planner')+`<span class="mute">${db?(ready?'Shared database':'Connecting…'):'Saved in this browser only'}</span>`;
+ nav.innerHTML=role!=='planner'?'':['Requests','Timetable','Transport strike','Messages'].map(t=>`<button data-tab="${t}" aria-current="${t===tab}">${t}</button>`).join('');
+ let h='';
+ if(role==='teacher'){
+  h=banner()+teacherForm()+'<h2>Your requests</h2>'+mineList();
+ }else if(tab==='Requests'){
+  h=open.map(r=>`<h2>From ${esc(r.who)}</h2>`+card(byId(r.cls),r)).join('')+(todo().length?'<h2>Clashes found</h2>'+todo().map(c=>card(c)).join(''):'')||'<p>Nothing to handle.</p>';
+ }else if(tab==='Timetable'){
+  h='<div class="scroll"><div class="week">'+DAYS.map((d,i)=>`<section><h2>${d}</h2>`+S.cls.filter(c=>c.day===i).sort((a,b)=>a.start-b.start).map(c=>{const p=problems(c);return `<div class="c ${p.length?'bad':''} ${c.off?'off':''}"><b>${tm(c.start)} ${esc(c.course)}</b><br>${esc(c.group)}, ${esc(c.room)}<br>${esc(c.lect)}${p.map(x=>`<br><span class="bad-t">${esc(x)}</span>`).join('')}</div>`}).join('')+'</section>').join('')+'</div></div><button data-act="reset">Restore sample data</button>';
+ }else if(tab==='Transport strike'){
+  h=`<div class="box"><p>Check the university’s strike policy first. This drafts one notice for everyone; it does not move classes.</p><div class="row"><label>Strike day<select id="sday">${opts(DAYS.map((d,i)=>[i,d]))}</select></label><button class="main" data-act="strike">Create notice</button></div></div>`;
+ }else{
+  h=S.msg.map((m,i)=>`<div class="box"><b>${esc(m.log)}</b><p class="mute">${esc(m.to)}. Approved, not sent yet.</p><textarea readonly id="m${i}" style="min-height:220px">${esc(m.text)}</textarea><div class="row"><button data-copy="${i}">Copy message</button><a href="mailto:?subject=${encodeURIComponent('Roosterwijziging / Timetable change')}&body=${encodeURIComponent(m.text)}">Open in email</a></div></div>`).join('')||'<p>No approved messages yet.</p>';
+ }
+ document.getElementById('view').innerHTML=h;
+ if(role==='teacher')fill();
+}
+document.addEventListener('change',e=>{if(e.target.id==='me'){me=e.target.value;render()}});
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.role){role=d.role;pick=null;render()}
+ else if(d.tab){tab=d.tab;pick=null;render()}
+ else if(d.act==='send'){
+  if(!val('cls'))return render('You have no class to change.');
+  const c=byId(+val('cls')),type=val('type'),note=val('note');
+  if(type==='swap'&&(!val('swap')||+val('swap')===c.id))return render('Choose another class to swap with.');
+  const extra={pday:val('pday'),ptime:val('ptime'),proom:val('proom'),swap:val('swap'),urg:val('urg'),pday2:val('pday2'),ptime2:val('ptime2'),period:val('period'),weeks:val('weeks'),thread:[]};
+  const list=type==='sick'?S.cls.filter(x=>x.lect===me&&x.day===c.day&&!x.off):[c];
+  if(type==='sick')S.tk.push({type:'sick',who:me,day:c.day});
+  list.forEach(x=>S.req.push({id:S.req.length+1,who:me,cls:x.id,type,note,status:'New',...extra,thread:[]}));
+  save();render('Sent to the education planner.')}
+ else if(d.key){
+  const id=+d.key.slice(1),r=d.key[0]==='r'?S.req.find(x=>x.id===id):null,c=byId(r?r.cls:id);
+  const x=options(c,r)[+d.i];
+  pick={key:d.key,cls:c.id,req:r&&r.id,label:x.label,ch:x.ch,other:x.other};render()}
+ else if(d.act==='approve'){
+  const c=byId(pick.cls);
+  if(check(c,pick).length){pick=null;return render('That option now causes a clash. Choose again.')}
+  S.msg.unshift({log:`${c.course}: ${pick.label}`,to:val('to'),text:val('text')});
+  Object.assign(c,pick.ch);
+  if(pick.other)Object.assign(byId(pick.other.id),pick.other.ch);
+  S.req.forEach(r=>{if(r.id===pick.req)r.status='Approved: '+pick.label});
+  pick=null;save();tab='Messages';render('Approved. Copy the message or open it in your email.')}
+ else if(d.reject){S.req.forEach(r=>{if(r.id===+d.reject){r.status='Rejected';if(r.type==='sick')S.tk=S.tk.filter(t=>!(t.who===r.who&&t.day===byId(r.cls).day))}});save();render('Request rejected.')}
+ else if(d.act==='strike'){const day=DAYS[+val('sday')];S.msg.unshift({log:'Transport strike '+day,to:'All students',text:`Beste studenten,\n\nOp ${day} is er een OV-staking. Lessen en toetsen gaan door volgens rooster, tenzij je opleiding anders meldt. Kun je niet komen? Neem vooraf contact op met je docent of opleiding.\n\nDear students,\n\nThere is a transport strike on ${day}. Classes and exams continue as timetabled unless your programme tells you otherwise. If you cannot attend, contact your lecturer or programme beforehand.`});save();tab='Messages';render('Notice created. Check it against the official policy.')}
+ else if(d.act==='reset'){S={cls:SEED.map(c=>({...c})),tk:[],msg:[],req:[]};pick=null;save();render('Sample data restored.')}
+ else if(d.copy){const t=document.getElementById('m'+d.copy);t.select();try{navigator.clipboard.writeText(t.value)}catch(x){document.execCommand('copy')}b.textContent='Copied'}
+});
+function check(c,p){
+ if(p.ch.off)return [];
+ const o=p.other&&byId(p.other.id),bc={...c},bo=o&&{...o};
+ Object.assign(c,p.ch);if(o)Object.assign(o,p.other.ch);
+ const res=[...problems(c),...(o?problems(o):[])];
+ Object.assign(c,bc);if(o)Object.assign(o,bo);
+ return [...new Set(res)];
+}
+function pref(c,r,second){
+ const day=second?r.pday2:r.pday,time=second?r.ptime2:r.ptime;
+ if(second&&!day&&!time)return null;
+ if(r.type==='swap'){const o=byId(+r.swap);return o&&{label:`Swap with ${o.course}, ${DAYS[o.day]} ${tm(o.start)}`,ch:{day:o.day,start:o.start},other:{id:o.id,ch:{day:c.day,start:c.start}}}}
+ const ch={};
+ if(day)ch.day=+day;if(time)ch.start=+time;if(r.proom)ch.room=r.proom;
+ if(r.type==='online'&&!c.onsite)ch.room='Online';
+ if(!Object.keys(ch).some(k=>ch[k]!==c[k]))return null;
+ const n={...c,...ch};
+ return {label:`Teacher’s ${second?'second':'first'} choice: ${DAYS[n.day]} ${tm(n.start)}, ${n.room}`,ch};
+}
+function options(c,r){
+ const own=r?[pref(c,r),pref(c,r,true)].filter(p=>p&&!check(c,p).length):[];
+ const inTime=h=>!r||!r.period||h.start===undefined||(r.period==='am'?h.start<720:r.period==='pm'?h.start>=720&&h.start<1020:h.start>=1020);
+ return [...own,...fixes(c,r?h=>OK[r.type](h,c)&&inTime(h):undefined),{label:'Cancel class',ch:{off:true}}];
+}
+const talk=r=>(r.thread||[]).map(t=>`<p class="mute"><b>${t[0]}:</b> ${esc(t[1])}</p>`).join('');
+function details(c,r){
+ const p=pref(c,r),bad=p?check(c,p):[];
+ return `<p><b>${r.urg||'Normal'}</b>, ${r.status}</p>`+(bad.length?`<p class="bad-t">${esc(p.label)} is not possible: ${bad.map(esc).join('. ')}</p>`:'')+`<p class="mute">Applies to: ${esc(r.weeks||'This class only')}. Room has ${ROOMS[c.room][1]} seats, group has ${c.size} students.</p>`+`<p><button data-done="${r.id}">Mark as handled, no timetable change</button></p>`+`<details><summary>Cannot fulfil this request? Reply to the teacher</summary><textarea id="n${r.id}" style="min-height:300px">${esc(`Beste ${r.who},
+
+Bedankt voor je aanvraag voor ${c.course} (${c.group}), ${where(c)}. Helaas kunnen we deze niet inwilligen: de gevraagde opties zijn niet beschikbaar. Wil je een nieuwe aanvraag indienen met een andere datum, tijd of ruimte?
+
+Met vriendelijke groet,
+Onderwijsplanning
+
+Dear ${r.who},
+
+Thank you for your request for ${c.course} (${c.group}), ${where(c)}. Unfortunately, we cannot accommodate it because the requested options are not available. Could you please submit a new request with a different date, time or room?
+
+Kind regards,
+Education Planning`)}</textarea><button class="main" data-nope="${r.id}">Send reply to teacher</button></details>`+talk(r);
+}
+function mineList(){
+ return S.req.filter(r=>r.who===me).map(r=>`<div class="box">${unread().includes(r)?'<b class="bad-t">New</b> ':''}${esc(byId(r.cls).course)}: ${TYPES[r.type]}<br><b>${esc(r.status)}</b>${talk(r)}`+(r.status==='Please confirm'?`<div class="row"><button class="main" data-yes="${r.id}">Yes, that works</button><button data-no="${r.id}">No, it does not</button></div>`:'')+(isOpen(r)?`<div class="row"><label>Your reply<input id="a${r.id}" size="36"></label><button data-answer="${r.id}">Send reply</button></div>`:'')+'</div>').join('')||'<p>No requests yet.</p>';
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ const id=+(d.ask||d.confirm||d.answer||d.yes||d.no||d.done||d.nope||0),r=S.req.find(x=>x.id===id);if(!r)return;
+ r.thread=r.thread||[];let note='Sent.';
+ if(d.nope){r.thread.push(['Planner',val('n'+id)]);r.status='Rejected: please choose another option';pick=null}
+ else if(d.done){r.status='Approved: handled without a timetable change';pick=null}
+ else if(d.ask){const q=val('q'+id).trim();if(!q)return render('Type a question first.');r.thread.push(['Planner',q]);r.status='Waiting for teacher'}
+ else if(d.confirm){r.thread.push(['Planner','Can you confirm this option? '+pick.label]);r.status='Please confirm';pick=null}
+ else if(d.answer){const a=val('a'+id).trim();if(!a)return render('Type a reply first.');r.thread.push(['Teacher',a]);if(r.status!=='Please confirm')r.status='Teacher replied'}
+ else{r.thread.push(['Teacher',d.yes?'Yes, that works.':'No, that does not work.']);r.status=d.yes?'Teacher confirmed':'Teacher declined'}
+ save();render(note);
+});
+let readMap={};try{readMap=JSON.parse(localStorage.getItem('rrread'))||{}}catch(e){}
+const sig=r=>r.status+'|'+(r.thread||[]).filter(t=>t[0]==='Planner').length;
+const unread=()=>S.req.filter(r=>r.who===me&&/^(Approved|Rejected|Waiting for teacher|Please confirm)/.test(r.status)&&readMap[r.id]!==sig(r));
+function banner(){
+ const n=unread().length;
+ return n?`<div class="box" role="alert"><b class="bad-t">You have ${n} new message${n>1?'s':''}</b><p>See Your requests below.</p><button data-read="1">Mark as read</button></div>`:'';
+}
+document.addEventListener('click',e=>{if(e.target.closest('[data-read]')){unread().forEach(r=>readMap[r.id]=sig(r));try{localStorage.setItem('rrread',JSON.stringify(readMap))}catch(x){}render()}});
+function refresh(){
+ const v=document.getElementById('view'),a=document.activeElement;
+ if(v.contains(a)&&a.matches('input,textarea:not([readonly]),select')){stale=true;return}
+ stale=false;const keep=[...v.querySelectorAll('select,input,textarea')].filter(e=>e.id&&!e.readOnly).map(e=>[e.id,e.value]);
+ render();keep.forEach(([id,val])=>{const e=document.getElementById(id);if(e)e.value=val});
+}
+document.addEventListener('focusout',()=>setTimeout(()=>{if(stale)refresh()},300));
+document.addEventListener('click',e=>{
+ if(db&&!ready&&e.target.closest('[data-act],[data-answer],[data-yes],[data-no],[data-ask],[data-confirm],[data-done],[data-nope],[data-reject]')){e.stopPropagation();document.getElementById('status').textContent='Still connecting. Try again in a moment.'}
+},true);
+window.addEventListener('storage',e=>{if(!db&&e.key==='rr3'&&e.newValue){S=JSON.parse(e.newValue);refresh()}});
+async function connect(){
+ const d=window.claude?.use?await window.claude.use('db').catch(()=>null):null;
+ if(!d){ready=true;render();return}
+ db=d;S={cls:SEED.map(c=>({...c})),tk:[],msg:[],req:[]};render();
+ const got=new Set(),done=p=>{got.add(p);ready=got.size===2;refresh()};
+ ['public/board','staff/work'].forEach(p=>db.doc(p).onSnapshot(s=>{
+  if(s.exists){const json=s.data().json;if(json!==sent[p]){sent[p]=json;Object.assign(S,JSON.parse(json))}}
+  if(s.exists||!s.metadata?.fromCache)done(p);
+ },()=>done(p)));
+}
+render();
+connect();
+</script></body></html>
